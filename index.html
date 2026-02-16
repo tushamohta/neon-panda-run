@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Neon Panda Run: CUSTOM AUDIO</title>
+    <style>
+        body { 
+            margin: 0; background: #020005; overflow: hidden; 
+            display: flex; justify-content: center; align-items: center; 
+            height: 100vh; font-family: 'Courier New', monospace; 
+        }
+        canvas { 
+            border: 3px solid #fff; 
+            background: #000;
+            max-width: 98%; max-height: 98%;
+            box-shadow: 0 0 50px rgba(255, 255, 255, 0.1);
+            transition: transform 0.05s; 
+        }
+        #startScreen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.9);
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            z-index: 20; color: white; text-align: center;
+        }
+        button {
+            padding: 20px 60px; font-size: 35px; font-weight: bold; 
+            background: #fff; color: #000; border: none; 
+            box-shadow: 0 0 30px #fff; cursor: pointer; transition: 0.2s;
+        }
+        button:hover { background: #000; color: #fff; transform: scale(1.1); }
+    </style>
+</head>
+<body>
+
+    <div id="startScreen">
+        <h1 style="color: #fff; text-shadow: 0 0 20px white; font-size: 60px;">NEON PANDA RUN</h1>
+        <p style="color: #ccc; margin-bottom: 30px; font-size: 24px;">AVOID THE OBSTACLES</p>
+        <button onclick="startGame()">START RUN</button>
+    </div>
+
+    <canvas id="gameCanvas" width="1400" height="800"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // --- CUSTOM AUDIO ---
+        // MAKE SURE "start.mp3" IS IN YOUR FOLDER!
+        const myStartSound = new Audio('start.mp3');
+
+        // --- RETRO AUDIO SYNTHESIZER (For Crash & Game Over) ---
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        const audioCtx = new AudioContext();
+
+        function playSound(type) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            
+            const now = audioCtx.currentTime;
+
+            if (type === 'crash') {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(150, now);
+                osc.frequency.exponentialRampToValueAtTime(40, now + 0.2);
+                gainNode.gain.setValueAtTime(0.2, now);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
+                osc.start(now);
+                osc.stop(now + 0.2);
+            } 
+            else if (type === 'gameover') {
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(300, now);
+                osc.frequency.exponentialRampToValueAtTime(50, now + 1.0);
+                gainNode.gain.setValueAtTime(0.3, now);
+                gainNode.gain.linearRampToValueAtTime(0.01, now + 1.0);
+                osc.start(now);
+                osc.stop(now + 1.0);
+            }
+        }
+
+        // --- ASSETS ---
+        const heroImg = new Image(); heroImg.src = 'hero.png'; 
+        const enemyImg1 = new Image(); enemyImg1.src = 'enemy.png';  
+        const enemyImg2 = new Image(); enemyImg2.src = 'enemy2.png'; 
+        const enemyImg3 = new Image(); enemyImg3.src = 'enemy3.png'; 
+
+        // --- VARIABLES ---
+        let gameRunning = false;
+        let score = 0;
+        let lives = 9;
+        let frame = 0;
+        
+        let speedMultiplier = 1.0; 
+        let currentNeon = '#00ffff'; 
+        let damageFlashTimer = 0;    
+        
+        const horizonY = 300;     
+        const bottomY = 800;      
+        const centerX = 700;      
+        const laneX = [400, 700, 1000]; 
+        
+        let obstacles = [];
+        let stars = [];
+
+        const player = { lane: 0, y: 580, w: 250, h: 250, targetX: 700, currentX: 700 };
+
+        document.addEventListener('keydown', (e) => {
+            if (!gameRunning) return;
+            if (e.code === 'ArrowLeft' && player.lane > -1) player.lane--;
+            if (e.code === 'ArrowRight' && player.lane < 1) player.lane++;
+            player.targetX = laneX[player.lane + 1];
+        });
+
+        function initStars() {
+            stars = [];
+            for(let i=0; i<150; i++) {
+                stars.push({
+                    x: Math.random() * canvas.width,
+                    y: Math.random() * horizonY, 
+                    size: Math.random() * 3,
+                    alpha: Math.random()
+                });
+            }
+        }
+
+        function startGame() {
+            // PLAY YOUR CUSTOM SOUND
+            myStartSound.currentTime = 0; // Rewinds to start in case you press it multiple times
+            myStartSound.play().catch(e => console.log("Audio waiting for interaction..."));
+            
+            document.getElementById('startScreen').style.display = 'none';
+            gameRunning = true;
+            initStars();
+            update();
+        }
+
+        function update() {
+            if (!gameRunning) return;
+            frame++;
+            score++;
+            
+            if (frame % 300 === 0 && speedMultiplier < 4.0) {
+                speedMultiplier += 0.1;
+            }
+
+            if (frame % 60 === 0) {
+                let hue = Math.floor(Math.random() * 360);
+                currentNeon = `hsl(${hue}, 100%, 50%)`;
+            }
+
+            let activeColor = currentNeon;
+            if (damageFlashTimer > 0) {
+                activeColor = '#FF0000'; 
+                damageFlashTimer--;
+            }
+
+            canvas.style.borderColor = activeColor;
+            canvas.style.boxShadow = `0 0 50px ${activeColor}`;
+
+            ctx.fillStyle = "#050010"; 
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.fillStyle = "#fff";
+            for(let s of stars) {
+                ctx.globalAlpha = Math.abs(Math.sin(frame * 0.02 + s.alpha)); 
+                ctx.beginPath();
+                ctx.arc(s.x, s.y, s.size, 0, Math.PI*2);
+                ctx.fill();
+            }
+            ctx.globalAlpha = 1.0;
+
+            ctx.shadowBlur = 25;
+            ctx.shadowColor = activeColor; 
+            ctx.strokeStyle = activeColor;
+            ctx.lineWidth = 4;
+
+            ctx.beginPath();
+            ctx.moveTo(centerX, horizonY); ctx.lineTo(100, bottomY);  
+            ctx.moveTo(centerX, horizonY); ctx.lineTo(500, bottomY);  
+            ctx.moveTo(centerX, horizonY); ctx.lineTo(900, bottomY);  
+            ctx.moveTo(centerX, horizonY); ctx.lineTo(1300, bottomY); 
+            ctx.stroke();
+
+            ctx.lineWidth = 2;
+            let currentGridSpeed = 0.5 * speedMultiplier;
+            let moveOffset = (frame * currentGridSpeed * 10) % 50; 
+            
+            for(let i = 0; i < 20; i++) {
+                let z = i * 30 + moveOffset; 
+                let y = horizonY + (z * 1.2); 
+                if (y > bottomY) continue; 
+                let progress = (y - horizonY) / (bottomY - horizonY);
+                let width = progress * 1200; 
+
+                ctx.beginPath();
+                ctx.moveTo(centerX - width/2, y);
+                ctx.lineTo(centerX + width/2, y);
+                ctx.stroke();
+            }
+            ctx.shadowBlur = 0; 
+
+            ctx.fillStyle = activeColor;
+            ctx.shadowBlur = 15;
+            ctx.shadowColor = activeColor;
+            ctx.font = "bold 30px Courier New";
+            ctx.textAlign = "left";
+            ctx.fillText(`SCORE: ${score} | LIVES: ${lives} | SPEED: ${speedMultiplier.toFixed(1)}x`, 40, 60);
+            ctx.shadowBlur = 0;
+
+            let spawnRate = Math.floor(80 / speedMultiplier);
+            if (spawnRate < 25) spawnRate = 25; 
+
+            if (frame % spawnRate === 0) {
+                let randomLane = Math.floor(Math.random() * 3) - 1; 
+                obstacles.push({ lane: randomLane, z: 0, type: Math.floor(Math.random() * 3) + 1 });
+            }
+
+            obstacles.sort((a, b) => a.z - b.z);
+
+            for (let i = 0; i < obstacles.length; i++) {
+                let obs = obstacles[i];
+                obs.z += 0.6 * speedMultiplier; 
+
+                let scale = obs.z / 100; 
+                if (scale < 0.1) continue;
+
+                let laneOffset = obs.lane * 400 * scale; 
+                let drawX = centerX + laneOffset;
+                let drawY = horizonY + (500 * scale); 
+                let size = 200 * scale; 
+
+                let img = enemyImg1;
+                if (obs.type === 2) img = enemyImg2;
+                if (obs.type === 3) img = enemyImg3;
+
+                if (img.complete && img.naturalWidth !== 0) {
+                    ctx.drawImage(img, drawX - size/2, drawY - size, size, size);
+                } else {
+                    ctx.fillStyle = activeColor;
+                    ctx.shadowBlur = 20;
+                    ctx.shadowColor = activeColor;
+                    ctx.fillRect(drawX - size/2, drawY - size, size, size);
+                    ctx.shadowBlur = 0;
+                }
+
+                if (obs.z > 85 && obs.z < 105) { 
+                    if (player.lane === obs.lane) {
+                        lives--; 
+                        obstacles.splice(i, 1);
+                        i--;
+                        
+                        damageFlashTimer = 10; 
+                        let shakeX = (Math.random() * 40) - 20;
+                        let shakeY = (Math.random() * 40) - 20;
+                        canvas.style.transform = `translate(${shakeX}px, ${shakeY}px)`;
+                        setTimeout(() => canvas.style.transform = "none", 100);
+
+                        if (lives <= 0) {
+                            playSound('gameover'); 
+                            gameRunning = false;
+                            setTimeout(() => {
+                                alert("GAME OVER! Score: " + score);
+                                location.reload();
+                            }, 100);
+                        } else {
+                            playSound('crash'); 
+                        }
+                    }
+                }
+                if (obs.z > 120) {
+                    obstacles.splice(i, 1);
+                    i--;
+                }
+            }
+
+            player.currentX += (player.targetX - player.currentX) * 0.15; 
+            let bounce = Math.abs(Math.sin(frame * 0.15)) * 15; 
+
+            if (heroImg.complete && heroImg.naturalWidth !== 0) {
+                ctx.drawImage(heroImg, player.currentX - 125, player.y - bounce, 250, 250);
+            } else {
+                ctx.fillStyle = '#fff';
+                ctx.shadowBlur = 40;
+                ctx.shadowColor = '#fff';
+                ctx.beginPath();
+                ctx.arc(player.currentX, player.y - bounce + 125, 100, 0, Math.PI*2); 
+                ctx.fill();
+                ctx.fillStyle = '#000';
+                ctx.beginPath();
+                ctx.arc(player.currentX - 80, player.y - bounce + 60, 40, 0, Math.PI*2);
+                ctx.arc(player.currentX + 80, player.y - bounce + 60, 40, 0, Math.PI*2); 
+                ctx.fill();
+                ctx.shadowBlur = 0;
+            }
+
+            if(gameRunning) requestAnimationFrame(update);
+        }
+    </script>
+</body>
+</html>
